@@ -1,0 +1,49 @@
+{
+  "name": "bili-app-x5",
+  "appName": "PenBili",
+  "appid": "8002026120500001",
+  "version": "3.6.5",
+  "icon": "app_icon.png",
+  "description": "PenBili（有道 X5 / S7 Pro）：推荐/热门 + 视频/图文/直播三栏搜索 + 直播间播放（服务端转码）+ 图文阅读 + 扫码登录 + 评论区",
+  "quickjs": {
+    "version": "20200705",
+    "bigNum": false
+  },
+  "simulator": {
+    "path": "",
+    "page": ""
+  },
+  "single-js-bundle": false,
+  "scripts": {
+    "build": "node ../env/node_modules/aiot-vue-cli/src/cli.js -q -p",
+    "build:dev": "node ../env/node_modules/aiot-vue-cli/src/cli.js",
+    "build:prod": "node ../env/node_modules/aiot-vue-cli/src/cli.js -c -q -p",
+    "native": "powershell -NoProfile -ExecutionPolicy Bypass -File native/build.ps1",
+    "test": "node test/run.js",
+    "icon": "python tools/make_icon_v2.py favicon.ico tools/icon_colors.json && node tools/make_icon_v2.js",
+    "deploy": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/deploy.ps1"
+  },
+  "keywords": [
+    "youdao",
+    "dictionary-pen",
+    "falcon",
+    "miniapp",
+    "bilibili",
+    "bili-app",
+    "s7pro",
+    "y08"
+  ],
+  "author": "Lansz兰山竹 (S7 Pro / y08 adaptation)",
+  "contributors": [
+    "Lansz兰山竹 <S7 Pro 适配、fb 几何探测、240x1020 面板支持>"
+  ],
+  "license": "GPL-3.0",
+  "dependencies": {
+    "falcon-ui": "1.0.3"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "jsqr": "^1.4.0",
+    "qrcode": "^1.5.4"
+  }
+}

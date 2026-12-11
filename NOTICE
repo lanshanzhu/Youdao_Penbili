@@ -1,0 +1,252 @@
+PenBili（派生版）
+Copyright (C) 上游作者 PenBili-CVI contributors
+Copyright (C) 2026 Lansz兰山竹 —— S7 Pro / Y08 与 S6 / S6 Pro 适配
+
+本文件是 GPL-3.0 第 5 条（5. Conveying Modified Source Versions）要求的修改声明。
+
+===============================================================================
+1. 上游来源
+===============================================================================
+
+  项目   : PenBili-CVI
+  地址   : https://github.com/56dz/PenBili-CVI
+  基线   : v2.9.4（HEAD a69a733「Update README.md」）
+  许可   : GNU General Public License v3.0（见 LICENSE）
+
+  另含有道官方小程序 SDK 头文件 native/iot-miniapp-sdk/include/，
+  版权归网易有道，仅作编译依赖分发，不适用于本仓库的 GPL-3.0 授权。
+
+===============================================================================
+2. 本派生版本的修改（相对上游 v2.9.4）
+===============================================================================
+
+  修改者 : Lansz兰山竹
+  日期   : 2026-12
+  目的   : 让 PenBili 在有道词典笔 S7 Pro（YDPX7-1 / Y08_CV1813_V0，
+           Cvitek CV1826B，armv7hf，物理面板 240x1020）与 S6 / S6 Pro
+           （CoCo / Plum，CV1826，armv7hf，物理面板 260x640）上正确显示与播放。
+
+  2.1 native/csrc/player.c
+      - fb_open(): 由「只读 /sys/class/graphics/fb0/{stride,bits_per_pixel,
+        virtual_size,modes}」改为「FBIOGET_VSCREENINFO + FBIOGET_FSCREENINFO
+        优先，sysfs 兜底」，两条路都失败才返回错误。
+        原因: S7 Pro 的 sysfs 节点不保证存在，原实现会直接 PLAYER_FB_FAILED。
+      - struct fb_info: 增加 xres / yres / rotate / src 字段。
+      - fb_blit(): 增加越界裁剪，不再把超出可见区的行写进下一块缓冲。
+        原因: 越界写入是撕裂与视频错位的直接来源。
+      - js_info(): 增加 fbXres / fbYres / fbXresVirtual / fbYresVirtual /
+        fbBuffers / fbRotate / fbSource；旧字段保持不变以兼容 X5。
+      - PLAYER_VERSION: "2.2.7" -> "3.6.1"
+
+  2.2 src/services/screen.js
+      - logicalRectToPhysicalRect(): 物理矩形由「长宽互换 + 居中」改为
+        「按面板与逻辑框的实际比例换算 + 居中 + 边界 clamp」。
+        X5（panel 254x800 / box 800x254）两个系数恰为 1，结果与旧版逐字节一致;
+        S7 Pro（panel 240x1020）得到物理区域。
+      - 新增 fitPhysicalRectToVideo(): 在已映射的物理区域内，按视频真实宽高比
+        等比信箱适配（旋转 270 度后目标物理宽高比 = videoHeight/videoWidth）。
+        原因: S7 Pro 的 Falcon 把 setViewPort(800) 的 800x254 设计稿非等比拉伸
+        到 1020x240（kx=1.275、ky=0.945），若把这两个轴系数直接乘到视频矩形上，
+        16:9 源会得到 240x576（宽高比 0.4167，正确值 0.5625），画面横向压扁 35%。
+        这是「视频错位/变形」的第二层根因。X5 上 254x452 本身就是 16:9 的转置
+        比例，本函数不改动它。
+      - 新增 resolveLogical() / resolvePhysical() / runtimeLogicalWidth() /
+        runtimeLogicalHeight()。
+      - probeVideoRects() / playVideoRects() / probeLogicalVideoRect() 增加
+        可选 { logical, physical } 参数（不传则用默认常量，纯函数性质不变）。
+      - logicalToPhysicalPoint(): 270 方向按面板比例换算，非 1:1 面板触控不偏。
+
+  2.3 src/services/panel.js  —— 新增文件
+      - 运行时面板探测与注入：getPanel / probePanel / panelInfo / setPanel /
+        resetPanelCache。
+      - 故意不做跨调用缓存: 缓存会把一次探测失败钉死到进程生命周期，
+        退化成 254x800，正是视频错位的来源。
+
+  2.4 src/services/play_session.js、src/services/bili/probe.js
+      - 计算视频矩形前先取真实面板几何（getPanel）再传给 playVideoRects /
+        probeVideoRects。
+
+  2.5 native/build.ps1
+      - 产物输出由 libs/ 改为「扁平 libs/ + libs/arm-y08/ + libs/arm-plum/
+        + libs/arm-coco/」四重布局。
+        原因: 框架 JQuick::processArchLibs 会把 <app>/libs/arm-<平台名>
+        重命名成 <app>/libs，平台名由 libfalcon.so 决定（S7 Pro = y08，
+        S6 Pro = plum，S6 = coco）。上一版只放 arm-y08 导致 S6/S6 Pro 上
+        插件不被 dlopen，import('player') 回退找 JS 文件失败，起播报
+        PLAYER_NATIVE_MISSING。扁平目录兜底不认 arch 子目录的老 falcon。
+
+  2.6 src/app.json
+      - 增加顶层 props.supportUnInstall 与 props.addDesktop（各平台 false）。
+
+  2.7 package.json / README.md / 新增 NOTICE
+      - 版本号 2.9.4 -> 3.6.1；补充 author / contributors / license 字段；
+        README 增加 S7 Pro 适配说明、设备对照表与衍生作品说明。
+
+  2.8 test/run.js
+      - 新增 S7 Pro 几何、面板探测、触控映射用例（合计 116 条，全绿）。
+
+  2.10 S6 / S6 Pro 适配（2026-12 追加）
+      - 平台名取证: S6 Pro rootfs 内 libs/arm-plum 出现 150 次，
+        arm-y08 / arm-coco 为 0；libfalcon.so 的 processArchLibs 只拼
+        libs/arm-<平台名>，故 S6 Pro 必须有 libs/arm-plum，S6 必须有
+        libs/arm-coco。
+      - screen.js / panel.js: 支持 direction 0 横屏面板（S6 Pro VM 的
+        fb=640x260 src=ioctl），按 panel.height > panel.width 自动判定
+        是否转置；转置时仍按视频真实宽高比等比信箱。
+      - 升级需先 uninstall 再 install: 覆盖安装不会重新提取 libs/*.so。
+      - 验证（dictpen-vm S6 Pro 模拟器，SSH 通道）:
+        [player] native 模块: 正常
+        [bili] step native ok | player.so OK fb=640x260 src=ioctl
+        [bili] step play ok | playing out=362x204 24fps
+
+  2.11 真机 S6 三问题修复（2026-12 追加，Lansz兰山竹）
+      - src/services/play_session.js 与 src/services/bili/probe.js:
+        transpose 由写死的 2 改为 panel.height > panel.width ? 2 : 0。
+        原因: screen.js 的物理几何按 fb 方向动态判定，横屏 fb 上写死
+        transpose=2 使 ffmpeg 输出竖屏帧却按横屏矩形贴，画面旋转+拉伸+偏下。
+      - src/services/player.js: buildOpenArgs 的 transpose 值域改为 2 / 0。
+      - native/csrc/player.c spawn_ffmpeg():
+        转置时 scale(out_h,out_w),transpose=2；直出时 scale(out_w,out_h)
+        且不加 transpose 滤镜。原因: 输出帧方向与 scale 目标尺寸必须联动。
+      - native/csrc/player.c stop_children():
+        stop_flag 置位后立即 close_fd(&aplay_fd)，writer 收到 EBADF/EPIPE
+        自行停止；原来在最后才关闭，退出过程残余音频继续进 ALSA 造成抽搐。
+      - 验证: dictpen-vm S6 Pro 模拟器 step play ok | out=362x204 24fps。
+        [bili] PASS qn=16 frames=83
+        out=362x204 宽高比 1.774 约等于 16/9，无压扁/错位。
+
+  2.9 未修改的逻辑几何
+      LOGICAL 800x254（设计空间）、DIRECTION 270、VIDEO_COL_WIDTH 452、
+      BAR_WIDTH 174、setViewPort(800) 全部保持不变 —— 官方 S7 Pro 桌面与视频
+      播放器 AMR 的 root-page 默认样式就是 800px x 254px，UI 排版层无需改动。
+      注意设计空间不等于实际逻辑面: S7 Pro 上 Falcon 呈现给 JS 的
+      $currentScreenWidth 是 1020（$currentScreenHeight 240），把 800x254
+      非等比拉伸铺满 1020x240。依据: 真机截图 (1020x240) 实测左右黑边仅 2px
+      （等比留边应各 132px），卡片实测宽 309/229px 与官方素材 309x240、
+      229x240 像素一比一且铺满 240 高。
+
+  2.12 全 S 系列 UI 视口自适应（2026-12 追加，Lansz兰山竹）
+      - 新增 src/services/viewport.js：尺寸源优先级 Falcon 运行时全局 >
+        player.info() fb 几何 > 默认 800x254；fb 竖屏(高>宽)转置成横屏逻辑面；
+        designH = round(realH*800/realW)；生成 page/bar/content/list/vrow/play/
+        hole/info/qrWrap/artScroll/comments/diagPanel/diagVideo 各容器 inline style。
+      - src/app.js 启动时 getPlayerModule().info() 缓存 fb 几何(setViewportInfo)；
+        src/base-page.js 在 onLoad/beforeVueInstantiate 注入 $vp；
+        src/pages/index/index.vue 14 处容器 + src/pages/diag/diag.vue 3 处容器
+        绑定 :style="$vp.cols.*"。
+      - src/services/screen.js resolveLogical(fb) 接受 fb 兜底；
+        src/services/bili/probe.js native step detail 输出 vp=WxH→designH (source)。
+      - src/styles/base.less / diag.less：写死 height:254px 改 height:100%（17 处），
+        默认视口用 100% 兜底铺满。
+      - test/run.js 新增 viewportTests（X5/S6/S7 Pro 三档 + fb 兜底 + 默认回退），
+        116 passed。模拟器复验 vp=640x260→325 (fb)，截图 640x260 底部无留白。
+
+  2.13 可拖动进度条与视频下载（2026-12 追加，Lansz兰山竹，GPL-3.0）
+      src/services/screen.js: 新增 SEEK_PAD_X=8 / SEEK_TRACK_W=142 / SEEK_KNOB_W=12 /
+        SEEK_FILL_MAX=130 与 seekRatioFromX()/seekFillWidth()，DOM 与触点命中共用几何。
+      src/services/play_session.js: 新增 seekTo()（绝对定位，钳制 [0,dur-1000]）与
+        openLocalVideo()（本地 mp4 经 localPlayback() 跳过联网直接 openResolved）。
+      src/pages/index/index.vue: 左栏进度条（onSeekTouch 拖动中只改 seekDragMs、
+        0 次 player.seek；onSeekRelease touchend 一次落点经 seekTo 下发）；
+        播放信息列「下载」按钮；「下载」**顶级标签**（左栏第 4 项，TABS 增 {id:'dl'}，selectTab('dl') 只读本地列表不发网络请求；原「我的→下载管理」入口改为转发到该标签）（播放/删除/刷新）。
+        src/styles/base.less: .tab 由固定 40px 改 flex:1、.bar-status 固定 28px，5 个标签随屏高平分不溢出。
+      native/csrc/httpjson.c: 整文件移植 repo/PenBili-main 的下载落盘超集，
+        新增 startDownload/dlProgress/takeDownload/cancelDownload/fileSize/
+        deleteFile/listDir/readText/makeDirs 导出；libcurl 常量 MAXREDIRS=68、
+        HEADERFUNCTION=20079（旧错值 10068/20074 会静默失败/污染 mp4）。
+      src/services/download.js: 移植自 P5 RK 版，durl 单文件 qn=16，落到
+        /userdisk/Favorite/Penbili_Lansz，任务描述持久化到 storage 供跨页恢复。
+      src/styles/base.less: 新增 .seek-* / .dl-* 样式。test/run.js: 新增 17 条
+        进度条与下载断言，全套 116 passed / 0 failed。版本号统一 3.6.1。
+
+  2.14 本地下载视频播放修复「Option reconnect not found」（2026-12 追加，Lansz兰山竹，GPL-3.0）
+  -------------------------------------------------------------------------------
+      native/csrc/player.c: 新增 input_uses_network()（http/https 前缀判定），
+        4 条 spawn_ffmpeg 路径（with_audio 主视频、纯视频、独立音频、DASH 第二输入）
+        的 -reconnect/-reconnect_streamed/-reconnect_delay_max 与 -user_agent/-headers
+        全部按输入协议门控：仅网络输入下发，本地 mp4 走 file protocol 不带这些选项。
+        根因是这些为 HTTP 协议私有选项，本地文件会触发 "Option reconnect not found"
+        使 ffmpeg 退出，导致从「下载」标签点已下载视频起播失败。
+        真机 A/B 验证：本地 mp4 带 -reconnect → RC=1 + Option reconnect not found；
+        不带 → RC=0 正常出帧。X5/S6/S6 Pro/S7 Pro 网络播放路径行为不变。
+
+  2.15 S7 Pro 登录二维码裁切修复（2026-12 追加，Lansz兰山竹，GPL-3.0）
+  -------------------------------------------------------------------------------
+      src/services/viewport.js: 新增 qrLayout(designHeight, qrSize, quiet) 纯函数，
+        按 designHeight 反推二维码每模块像素 cell（X5=4/228px、S6=5/285px、
+        S7 Pro=3/171px），返回盒边长与垂直居中边距。
+      src/pages/index/index.vue: 引入 qrLayout 并加 qrCell/qrBoxPx/qrBoxMargin
+        computed；qr-box 宽高/边距、qr-row 行高、qr-seg 段宽全部改 inline style。
+      src/styles/base.less: 删除 qr-box 写死 228x228/margin-top13 与 qr-row/qr-seg
+        写死 4px，交动态值。
+      根因：228px 固定盒在 S7 Pro 的 designHeight≈188px 下底部被裁，S6(325px) 正常。
+      test/run.js: 新增 qrAutofitTests 6 断言（含 X5 逐像素回归）。
+
+  2.16 本地视频进度条/时间/+20s 恢复（2026-12-07 追加，Lansz兰山竹，GPL-3.0）
+  -------------------------------------------------------------------------------
+      native/csrc/player.c: 新增 mp4_be32/mp4_be64/mp4_find_box/probe_local_duration_ms()，
+        解析 moov→mvhd 取 timescale+duration（version 0/1 兼容）换算毫秒；js_open 里
+        本地输入（!input_uses_network）且 durationMs<=0 时探测写回 s->duration_ms，
+        js_open 返回值与 status 的 durationMs 随之带出。边界与非法 box 长度均返回 0。
+      src/services/play_session.js: readStatus() 透传 durationMs（非法归 0）；
+        openResolved() 的 session.durationMs 优先用 native open 回传值。
+      src/pages/index/index.vue: 轮询 tick 内 st.durationMs>0 且 session 时长未知时
+        用 Object.assign 整体替换 session（falcon 响应式原地赋值不触发重渲染）。
+      seekBy()/seekTo() 无需改动：dur>0 后钳制与 +20s 自然生效。
+      根因：localPlayback() 返回 durationMs:0 且 S 版无 GStreamer query_duration，
+        导致 timeText 无时长、seekFillW 恒 0、onSeek 判定「时长未知」。
+      验证：host 单测 v0/v1/30fps 三个 mvhd 样本全过；模拟器端到端自检真实 847.424s
+        视频 openLocalVideo dur=847424 / status dur=847424；网络播放 PASS qn=16 未回归；
+        全套 116 passed / 0 failed。版本号统一 3.6.5。
+
+===============================================================================
+3. 授权
+===============================================================================
+
+  本派生版本整体按 GNU General Public License v3.0 发布，
+  完整条款见同目录 LICENSE 文件。
+
+  上游与本次修改的源代码一并以 GPL-3.0 提供；分发二进制（.amr）时
+  应同时提供对应的完整源代码。
+
+  本程序不提供任何担保，包括但不限于适销性与特定用途适用性的担保。
+  详见 GPL-3.0 第 15、16 条。
+
+2.17 3.6.5 两处卡顿修复（Lansz兰山竹，2026-12-09，GPL-3.0）
+-------------------------------------------------------------------------------
+native/csrc/player.c：新增 kill_child_fast()（SIGTERM + 200ms 强杀），
+  stop_children() 三处 kill_child 全部替换；保留先 close aplay_fd 的抽搐修复。
+struct session 增 local_input；session_start() 本地走 paced 墙钟；
+audio_writer_thread 本地关低水位滞回、预蓄 800ms→200ms；
+js_open() 设置 local_input；session_reset() 不清 local_input。
+验证：网络停止 35ms、本地 847424ms 视频持续出帧、seek 生效、停止 345ms。
+上游 PenBili-CVI 保持 GPL-3.0，本派生修改同许可证分发。
+
+2.18 3.6.5 在线/本地播放卡顿修复（Lansz兰山竹，2026-12-10，GPL-3.0）
+-------------------------------------------------------------------------------
+native/csrc/player.c：
+  session_start() 的 paced 统一为 1（墙钟节拍），消除音频锚台阶抖动造成的
+    videoSkips 每秒 +8；audio_writer_thread() 起播预蓄统一 200ms。
+  js_open() 对本地输入（!input_uses_network）复制 audio_input = input，
+    使本地 durl 单文件也走 spawn_ffaudio 独立音频进程 —— 音视频管道解耦，
+    消除视频 pipe 满导致 ffmpeg 阻塞、音频断供的周期性卡顿。
+验证（S6 Pro 模拟器 diag 自检）：
+  修复前 364-online 指标 videoSkips +8/s、buf 871ms；
+  修复后在线 skip=0、PASS qn=16 frames=102；
+  本地 847s 视频 1.5/3/5s 采样 skip=0 u=0 w=0 rd=0、帧 30→66→114、位 1.25→2.75→4.75s。
+  单测 116 passed / 0 failed。
+上游 PenBili-CVI 保持 GPL-3.0，本派生修改同许可证分发。
+
+
+2.19 3.6.5 音画同步修复（2026-12-11，Lansz兰山竹）
+------------------------------------------------------------
+3.6.4 统一墙钟节拍后，自适应对齐伺服 pace_align_ms 仍被 duration_ms<=0 门控，
+点播/本地会话不做对齐，画面比可闻声音早一个 aplay 管道 + ALSA 缓冲。
+本版修改 native/csrc/player.c 与 JS 帧率基准：
+  - struct session 新增 av_aligned，session_reset/session_start 复位；
+  - video_thread 墙钟分支在 writer 填满（writer_bytes >= pipe_cap + alsa_buf）后
+    按 apos-content 计算一次性对齐量并 -= fix（clamp 0..4000ms）；
+  - 慢伺服（每秒 ±100ms）与 /tmp/vp_trend.log 趋势落盘扩展到所有墙钟会话；
+  - js_open 默认/上限帧率 24→30，JS 侧 HTML5_FPS 与 buildOpenArgs 同步为 30。
+验证：S6 Pro 模拟器在线 pal=1009ms、本地 pal=167ms，drift 均收敛 ±25ms 内，
+sk=0，PASS qn=16。真机 S6 / S7 Pro 由用户复验。
