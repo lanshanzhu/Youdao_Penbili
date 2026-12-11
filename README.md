@@ -248,7 +248,7 @@ adb shell miniapp_cli start 8002026120500001 index   # 页面名**不带** `--`�
 - [SocialSisterYi/bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect)：B 站接口文档。
 - 腾讯 **WorkBuddy**：开发环境与 Agent 工具链。
 - **GLM-5.3-Flash**（智谱）、DeepSeek 与小米 MiMo：代码协作与排障。
-- **Lansz兰山竹**：S7 Pro（Y08 / CV1826B / 240×1020 面板）与 S6 / S6 Pro（Plum / CoCo）适配、fb 几何运行时探测、视频等比信箱、多平台 `libs/arm-*` 原生库布局。
+- **56dz**
 
 ## 衍生作品说明（GPL-3.0 §5）
 
